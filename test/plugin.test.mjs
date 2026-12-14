@@ -51,7 +51,7 @@ test("插件注册 13 工具 / 1 用户命令 / 4 技能", async () => {
 			"eai_todo",
 		]);
 		assert.deepEqual([...commands.keys()], ["eai-pm"]);
-		assert.deepEqual(skills.map((skill) => skill.name).sort(), ["eai-coordination", "eai-dispatch", "eai-growth", "eai-handoff"]);
+		assert.deepEqual(skills.map((skill) => skill.name).sort(), ["eai-coordination", "eai-dispatch", "eai-growth", "eai-handoff", "eai-mech-design"]);
 
 		// 工具参数必须是合法 JSON Schema（不能把 required:true 简写直接发给模型）
 		for (const [name, definition] of tools) {

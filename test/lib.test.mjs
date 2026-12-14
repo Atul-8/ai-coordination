@@ -16,6 +16,33 @@ const SAMPLE = `# TODO — 任务清单
 - [x] T-003 [stage:s0] 初始化
 `;
 
+const CANCELLED_SAMPLE = `# TODO — 任务清单
+
+## 阶段定义
+
+- s1: 核心实现
+
+## 任务
+
+- [ ] T-001 [stage:s1] 写解析器 (#12) @session:01a05cc8
+- [-] T-002 [stage:s1] 试探外部下载器 (#7) @session:deadbeef <!-- cancelled: 用户裁定舍弃 (#1) @session:abc -->
+- [x] T-003 [stage:s1] 初始化
+`;
+
+function normItem(item) {
+	return {
+		id: item.id,
+		stage: item.stage,
+		desc: item.desc,
+		done: item.done,
+		doing: item.doing,
+		cancelled: item.cancelled,
+		cancelReason: item.cancelReason ?? null,
+		issue: item.issue ?? null,
+		session: item.session ?? null,
+	};
+}
+
 test("parseTodo 解析阶段、任务、issue、session", () => {
 	const file = L.parseTodo(SAMPLE);
 	assert.equal(file.stages.length, 2);
@@ -59,6 +86,56 @@ test("stageStats 与 renderBoard", () => {
 	const board = L.renderBoard(file);
 	assert.match(board, /\[s1\] s1: 核心实现/);
 	assert.match(board, /T-001/);
+	assert.doesNotMatch(board, /取消/); // 无取消任务时不刷「取消 0」
+});
+
+test("取消态：解析 → 序列化 → 再解析往返一致（原因里的 (#1) / @session 不被误吃）", () => {
+	const file = L.parseTodo(CANCELLED_SAMPLE);
+	const item = file.items.find((candidate) => candidate.id === "T-002");
+	assert.equal(item.cancelled, true);
+	assert.equal(item.done, false);
+	assert.equal(item.doing, false);
+	assert.equal(item.cancelReason, "用户裁定舍弃 (#1) @session:abc");
+	assert.equal(item.issue, 7);
+	assert.equal(item.session, "deadbeef");
+	assert.equal(item.desc, "试探外部下载器");
+
+	const serialized = L.serializeTodo(file);
+	const re = L.parseTodo(serialized);
+	assert.deepEqual(re.items.map(normItem), file.items.map(normItem));
+	assert.match(serialized, /- \[-\] T-002 \[stage:s1\] 试探外部下载器 \(#7\) @session:deadbeef <!-- cancelled: 用户裁定舍弃 \(#1\) @session:abc -->/);
+
+	// 原因里的 -- 必须被中和，否则会提前闭合行尾注释
+	const neutral = L.formatItemLine({ id: "T-009", stage: "s1", desc: "x", cancelled: true, cancelReason: "等待 --> 结束" });
+	assert.equal((neutral.match(/-->/g) ?? []).length, 1);
+	const reparsed = L.parseTodo(`## 任务\n\n${neutral}\n`).items[0];
+	assert.equal(reparsed.cancelled, true);
+	assert.equal(reparsed.cancelReason, "等待 —> 结束");
+
+	// 无原因的手工取消行：可解析、可序列化，不生成空注释
+	const bare = L.parseTodo("## 任务\n\n- [-] T-004 [stage:s1] 手工取消\n").items[0];
+	assert.equal(bare.cancelled, true);
+	assert.equal(bare.cancelReason, "");
+	assert.equal(L.formatItemLine(bare), "- [-] T-004 [stage:s1] 手工取消");
+});
+
+test("取消态：stageStats 不计 open、renderBoard 显示 ⊘ 原因并垫底", () => {
+	const file = L.parseTodo(CANCELLED_SAMPLE);
+	const s1 = L.stageStats(file).find((stat) => stat.stage?.id === "s1");
+	assert.deepEqual(
+		{ open: s1.open, doing: s1.doing, done: s1.done, cancelled: s1.cancelled },
+		{ open: 1, doing: 0, done: 1, cancelled: 1 },
+	);
+	const board = L.renderBoard(file);
+	assert.match(board, /待办 1 \/ 进行 0 \/ 完成 1 \/ 取消 1/);
+	assert.match(board, /\[-\] T-002 \[s1\] 试探外部下载器/);
+	assert.match(board, /⊘ 用户裁定舍弃 \(#1\) @session:abc/);
+	assert.ok(board.indexOf("T-003") < board.indexOf("T-002"), "取消任务必须排在完成之后");
+});
+
+test("nextItemId 遇取消行仍取最大编号 +1", () => {
+	assert.equal(L.nextItemId([], ["- [-] T-007 [stage:s1] 已取消 <!-- cancelled: 舍弃 -->"]), "T-008");
+	assert.equal(L.nextItemId([{ id: "T-002" }], ["- [-] T-005 [stage:s0] 无 stage 的坏行"]), "T-006");
 });
 
 test("编号与命名工具", () => {

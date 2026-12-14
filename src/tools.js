@@ -178,11 +178,12 @@ export function registerCoordinationTools(ctx, env) {
 	registerTool(ctx, {
 		name: "eai_todo",
 		description:
-			"维护项目 todo.md（唯一任务事实源）。action: list 看板；add 新建任务(desc, stage 默认 s0)；start/done 标记进行中/完成(id)；link 关联当前宿主 session(id)；set_issue 写入 issue 编号(id, issue)；stage_add 登记阶段(id, title)。禁止用 edit/write 直接改任务行，否则会与工具写入冲突。",
+			"维护项目 todo.md（唯一任务事实源）。action: list 看板；add 新建任务(desc, stage 默认 s0)；start/done 标记进行中/完成(id)；cancel 取消任务并要求写原因(id, reason 必填)；link 关联当前宿主 session(id)；set_issue 写入 issue 编号(id, issue)；stage_add 登记阶段(id, title)。禁止用 edit/write 直接改任务行，否则会与工具写入冲突。",
 		parameters: {
-			action: { type: "string", required: true, description: "list | add | start | done | link | set_issue | stage_add" },
-			id: { type: "string", description: "任务编号 T-NNN（start/done/link/set_issue）或阶段编号 sN（stage_add）。" },
+			action: { type: "string", required: true, description: "list | add | start | done | cancel | link | set_issue | stage_add" },
+			id: { type: "string", description: "任务编号 T-NNN（start/done/cancel/link/set_issue）或阶段编号 sN（stage_add）。" },
 			desc: { type: "string", description: "add：任务描述。" },
+			reason: { type: "string", description: "cancel：取消原因（必填）。" },
 			title: { type: "string", description: "stage_add：阶段标题。" },
 			stage: { type: "string", description: "add：阶段 id（s1/s2/…，默认 s0）。" },
 			issue: { type: "number", description: "set_issue：issue 编号。" },
@@ -227,18 +228,34 @@ export function registerCoordinationTools(ctx, env) {
 				}
 				const desc = L.sanitizeTodoDesc(args.desc);
 				const id = L.nextItemId(file.items, file.lines);
-				L.appendItem(file, { id, done: false, doing: false, stage, desc });
+				L.appendItem(file, { id, done: false, doing: false, cancelled: false, stage, desc });
 				await saveTodo(paths, file, io);
 				return { action, ok: true, id, text: `已添加 ${id} [stage:${stage}] ${desc}` };
 			}
 
 			if (action === "start" || action === "done") {
 				if (!args.id) throw new Error(`${action} 需要 id（T-NNN）。`);
-				const patch = action === "done" ? { done: true, doing: false } : { doing: true, done: false };
+				const current = file.items.find((item) => String(item.id).toUpperCase() === String(args.id).toUpperCase());
+				if (!current) throw new Error(`未找到任务 ${args.id}。`);
+				const wasCancelled = Boolean(current.cancelled);
+				const patch =
+					action === "done"
+						? { done: true, doing: false, cancelled: false, cancelReason: undefined }
+						: { doing: true, done: false, cancelled: false, cancelReason: undefined };
 				const item = L.updateItem(file, args.id, patch);
+				await saveTodo(paths, file, io);
+				const restored = wasCancelled ? "（原为取消态，已恢复）" : "";
+				return { action, ok: true, id: item.id, text: `${item.id} → ${action === "done" ? "完成 ✓" : "进行中 ~"}${restored}` };
+			}
+
+			if (action === "cancel") {
+				if (!args.id) throw new Error("cancel 需要 id（T-NNN）。");
+				const reason = L.sanitizeCancelReason(args.reason);
+				if (!reason) throw new Error("cancel 需要 reason：取消必须写原因，例如：用户裁定舍弃/依赖外部下载不可用。");
+				const item = L.updateItem(file, args.id, { cancelled: true, doing: false, done: false, cancelReason: reason });
 				if (!item) throw new Error(`未找到任务 ${args.id}。`);
 				await saveTodo(paths, file, io);
-				return { action, ok: true, id: args.id, text: `${args.id} → ${action === "done" ? "完成 ✓" : "进行中 ~"}` };
+				return { action, ok: true, id: item.id, text: `${item.id} → 取消 ⊘ ${item.cancelReason}` };
 			}
 
 			if (action === "link") {
@@ -260,7 +277,7 @@ export function registerCoordinationTools(ctx, env) {
 				return { action, ok: true, id: item.id, text: `${item.id} ↔ issue #${issue}` };
 			}
 
-			throw new Error(`未知 action ${action}。可选：list | add | start | done | link | set_issue | stage_add`);
+			throw new Error(`未知 action ${action}。可选：list | add | start | done | cancel | link | set_issue | stage_add`);
 		},
 	});
 

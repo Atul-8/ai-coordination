@@ -25,7 +25,7 @@ import { join, resolve } from "node:path";
 
 // ---------- 定位 ----------
 
-const ITEM_RE = /^- \[( |x|~)\]\s*(T-\d+)\s+\[stage:([^\]]+)\]\s*(.*)$/;
+const ITEM_RE = /^- \[( |x|~|-)\]\s*(T-\d+)\s+\[stage:([^\]]+)\]\s*(.*)$/;
 const STAGE_RE = /^-\s*(s\d+)\s*[:：]\s*(.*)$/;
 
 function findRoot() {
@@ -61,10 +61,11 @@ function parseTodo(root) {
 			const m = raw.match(ITEM_RE);
 			if (m) {
 				let desc = m[4].trim();
+				desc = desc.replace(/\s*<!--\s*cancelled:\s*.*?-->\s*$/, "").trim();
 				const issue = desc.match(/\(#(\d+)\)/);
 				if (issue) desc = desc.replace(/\(#\d+\)/, "").trim();
 				desc = desc.replace(/@session:[0-9a-zA-Z]+/, "").trim();
-				items.push({ line: i, state: m[1], id: m[2], stage: m[3], desc, issue: issue ? Number(issue[1]) : null, done: m[1] === "x" });
+				items.push({ line: i, state: m[1], id: m[2], stage: m[3], desc, issue: issue ? Number(issue[1]) : null, done: m[1] === "x", cancelled: m[1] === "-" });
 			}
 		}
 	});
@@ -204,16 +205,16 @@ async function main() {
 		const items = parsed.items.filter(filter);
 		if (items.length === 0) console.log("（无匹配任务）");
 		for (const it of items) {
-			const mark = it.done ? "x" : it.state === "~" ? "~" : " ";
+			const mark = it.cancelled ? "-" : it.done ? "x" : it.state === "~" ? "~" : " ";
 			console.log(`  [${mark}] ${it.id} [${it.stage}] ${it.desc}${it.issue ? `  → #${it.issue}` : "  → （未建 issue）"}`);
 		}
 		return;
 	}
 
 	if (cmd === "sync") {
-		const targets = parsed.items.filter((it) => !it.done && it.issue === null && (!stage || it.stage === stage));
+		const targets = parsed.items.filter((it) => !it.done && !it.cancelled && it.issue === null && (!stage || it.stage === stage));
 		if (targets.length === 0) {
-			console.log("[issues] 所有待办任务都已有 issue（或无匹配）");
+			console.log("[issues] 所有待办任务都已有 issue（或无匹配；已取消任务不建 issue）");
 			return;
 		}
 		for (const it of targets) {
@@ -247,9 +248,9 @@ async function main() {
 	}
 
 	if (cmd === "close-done") {
-		const targets = parsed.items.filter((it) => it.done && it.issue !== null);
+		const targets = parsed.items.filter((it) => (it.done || it.cancelled) && it.issue !== null);
 		if (targets.length === 0) {
-			console.log("[issues] 没有已完成且关联 issue 的任务");
+			console.log("[issues] 没有已完成或已取消且关联 issue 的任务");
 			return;
 		}
 		for (const it of targets) {

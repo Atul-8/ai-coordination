@@ -39,7 +39,7 @@ whenToUse: 项目内有 .ai/ 目录；或用户要求初始化 coordination、�
 
 ## G1 · 开门
 
-1. `eai_todo {action:'list'}` 确认阶段与待办；有 `~` 进行中任务优先续作。
+1. `eai_todo {action:'list'}` 确认阶段与待办；有 `~` 进行中任务优先续作；`[-]` 取消任务不当待办（行尾 `<!-- cancelled: 原因 -->` 是放弃原因，别当已完成处理）。
 2. 读 `.ai/errors/distilled/meta-rules.md`，让 META 规则参与本轮决策（工具 `eai_meta list` 可概览）。
 3. 读 `.ai/HANDOFF.md`：存在且状态 open → 先跑卡上「验证」，按「下一步」续作，完成后 `eai_handoff consume`。
 4. 任务已有 `@session:` 关联；需要历史细节时查宿主会话日志/分支，**不要编造上次进度**。
@@ -74,7 +74,7 @@ whenToUse: 项目内有 .ai/ 目录；或用户要求初始化 coordination、�
 
 ## G4 · 离场检查
 
-1. todo.md 归档：完成任务 `[x]`，进行中清零或注明；
+1. todo.md 归档：完成任务 `[x]`，放弃的任务 `[-]` 用 `eai_todo {action:'cancel', id, reason}` 写明原因（方向错了就及时中断，不留永远挂着的待办），进行中清零或注明；
 2. `eai_issue {action:'close-done'}` 关闭已完成 issue；
 3. `.ai/STRUCTURE.md` 与实际目录一致（抽查）；
 4. git 提交 + 推送；

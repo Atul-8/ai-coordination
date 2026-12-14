@@ -27,7 +27,7 @@ const TEMPLATE_FILES = {
 	globalTaxonomy: "templates/global-taxonomy.yml",
 };
 
-const SKILL_DIRS = ["eai-coordination", "eai-handoff", "eai-dispatch", "eai-growth"];
+const SKILL_DIRS = ["eai-coordination", "eai-handoff", "eai-dispatch", "eai-growth", "eai-mech-design"];
 
 function readAsset(relative) {
 	return readFileSync(new URL(`./${relative}`, import.meta.url), "utf8");

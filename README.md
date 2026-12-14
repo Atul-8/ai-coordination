@@ -75,7 +75,7 @@ dsh plugin add github:Atul-8/ai-coordination
 | 工具 | 作用 |
 | --- | --- |
 | `eai_init` | 初始化（幂等），部署模板与 issues CLI |
-| `eai_todo` | 任务看板；add/start/done/link/set_issue/stage_add（任务行的维护入口，禁止用 edit/write 手改） |
+| `eai_todo` | 任务看板；add/start/done/cancel(必填 reason)/link/set_issue/stage_add（取消行 `[-]`，不计入待办；任务行的维护入口，禁止用 edit/write 手改） |
 | `eai_plan_save` | 计划落盘 `docs/plans/PLAN-NNN-*.md` + 步骤登记为任务 |
 | `eai_status` | todo / META / HANDOFF / 结构全量状态（只读） |
 | `eai_issue` | todo ↔ git issues（GitHub `gh` / Gitee API） |
@@ -159,7 +159,7 @@ dsh plugin add github:Atul-8/ai-coordination
 ## 开发
 
 ```bash
-npm test          # 30 项：lib + pool + plugin 契约 + full 全链路
+npm test          # 34 项：lib + pool + plugin 契约 + full 全链路
 ```
 
 覆盖矩阵与未覆盖项见 [docs/TESTING.md](docs/TESTING.md)。

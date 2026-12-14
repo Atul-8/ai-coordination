@@ -238,6 +238,53 @@ test("eai_todo：全 action 与错误分支", async () => {
 	}
 });
 
+test("eai_todo：cancel 语义（原因必填 / 看板 / 恢复 / 编号不复用）", async () => {
+	const { dir, project } = await freshProject();
+	try {
+		const { call } = harness({ workingDir: project });
+		await call("eai_init", {});
+		await call("eai_todo", { action: "add", desc: "试探外部下载", stage: "s0" });
+		await call("eai_todo", { action: "add", desc: "要继续的任务", stage: "s0" });
+
+		await assert.rejects(call("eai_todo", { action: "cancel", id: "T-001" }), /取消必须写原因/);
+		await assert.rejects(call("eai_todo", { action: "cancel", id: "T-001", reason: "   " }), /取消必须写原因/);
+		await assert.rejects(call("eai_todo", { action: "cancel", reason: "用户裁定舍弃" }), /需要 id/);
+		await assert.rejects(call("eai_todo", { action: "cancel", id: "T-999", reason: "用户裁定舍弃" }), /未找到任务/);
+
+		const cancelled = await call("eai_todo", { action: "cancel", id: "T-001", reason: "依赖 -- 外部下载不可用" });
+		assert.match(cancelled.text, /T-001 → 取消 ⊘ 依赖 — 外部下载不可用/);
+		const todoText = await fsp.readFile(path.join(project, "todo.md"), "utf8");
+		const line = todoText.split("\n").find((text) => text.startsWith("- [-] T-001"));
+		assert.match(line, /^- \[-\] T-001 \[stage:s0\] 试探外部下载 <!-- cancelled: 依赖 — 外部下载不可用 -->$/);
+		assert.equal((line.match(/-->/g) ?? []).length, 1); // 原因里的 -- 不闭合注释
+
+		const board = await call("eai_todo", { action: "list" });
+		assert.match(board.text, /待办 1 \/ 进行 0 \/ 完成 0 \/ 取消 1/);
+		assert.match(board.text, /⊘ 依赖 — 外部下载不可用/);
+
+		const next = await call("eai_todo", { action: "add", desc: "新任务" });
+		assert.equal(next.id, "T-003"); // 取消行参与编号扫描，编号不复用
+
+		const resumed = await call("eai_todo", { action: "done", id: "T-001" });
+		assert.match(resumed.text, /完成 ✓（原为取消态，已恢复）/);
+		const afterDone = await fsp.readFile(path.join(project, "todo.md"), "utf8");
+		const doneLine = afterDone.split("\n").find((text) => text.startsWith("- [x] T-001"));
+		assert.match(doneLine, /^- \[x\] T-001 \[stage:s0\] 试探外部下载$/);
+
+		await call("eai_todo", { action: "cancel", id: "T-002", reason: "用户裁定舍弃" });
+		const restarted = await call("eai_todo", { action: "start", id: "T-002" });
+		assert.match(restarted.text, /进行中 ~（原为取消态，已恢复）/);
+		assert.match(await fsp.readFile(path.join(project, "todo.md"), "utf8"), /- \[~\] T-002 \[stage:s0\] 要继续的任务/);
+
+		// 看板把取消态单列，不计入待办
+		await call("eai_todo", { action: "cancel", id: "T-002", reason: "换个方向" });
+		const status = await call("eai_status", {});
+		assert.match(status.text, /取消 1/);
+	} finally {
+		await cleanup(dir);
+	}
+});
+
 // ---------------------------------------------------------------------------
 // plan
 // ---------------------------------------------------------------------------
@@ -464,6 +511,11 @@ test("eai_issue：本地 remote 检测、dry-run、认证错误", async () => {
 		const dry = await call("eai_issue", { action: "sync", dry_run: true });
 		assert.match(dry.text, /dry-run/);
 		assert.match(dry.text, /T-001/);
+		// 已取消任务不建 issue
+		await call("eai_todo", { action: "cancel", id: "T-001", reason: "用户裁定舍弃" });
+		const dryAfterCancel = await call("eai_issue", { action: "sync", dry_run: true });
+		assert.doesNotMatch(dryAfterCancel.text, /T-001/);
+		await call("eai_todo", { action: "start", id: "T-001" });
 		const list = await call("eai_issue", { action: "list" });
 		assert.match(list.text, /未建 issue/);
 		const closeDry = await call("eai_issue", { action: "close-done", dry_run: true });
@@ -588,6 +640,11 @@ test("eai_dispatch：矩阵、JSON 派发计划、缺口", async () => {
 		assert.equal(noRecord.path, "");
 		const again = await call("eai_dispatch", { stage: "s1" });
 		assert.notEqual(again.path, result.path, "同秒派发不能覆盖上一份记录");
+		// 已取消任务不进派发矩阵
+		await call("eai_todo", { action: "cancel", id: "T-002", reason: "用户裁定舍弃" });
+		const afterCancel = await call("eai_dispatch", { stage: "s1", record: false });
+		assert.doesNotMatch(afterCancel.text, /T-002/);
+		assert.match(afterCancel.text, /T-001/);
 	} finally {
 		await cleanup(dir);
 	}
@@ -690,7 +747,7 @@ test("bundle 清单、patch、locale、icon、技能", async () => {
 	const { dir, project } = await freshProject();
 	try {
 		const { skills } = harness({ workingDir: project });
-		assert.equal(skills.length, 4);
+		assert.equal(skills.length, 5);
 		for (const skill of skills) {
 			assert.match(skill.name, /^eai-/);
 			assert.ok(skill.description.length > 10);

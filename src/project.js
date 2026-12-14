@@ -397,7 +397,7 @@ export async function savePlan({ startDir, stage, steps, acceptance, research, s
 	const added = [];
 	for (const step of cleanSteps) {
 		const id = L.nextItemId(file.items, file.lines);
-		L.appendItem(file, { id, done: false, doing: false, stage, desc: step });
+		L.appendItem(file, { id, done: false, doing: false, cancelled: false, stage, desc: step });
 		added.push(id);
 	}
 	await saveTodo(paths, file, io);

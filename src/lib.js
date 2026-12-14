@@ -9,7 +9,7 @@
  * 所有函数可单测；文件读写与沙箱策略在 project.js，工具装配在 tools.js。
  */
 
-export const ITEM_RE = /^- \[( |x|~)\]\s*(T-\d+)\s+\[stage:([^\]]+)\]\s*(.*)$/;
+export const ITEM_RE = /^- \[( |x|~|-)\]\s*(T-\d+)\s+\[stage:([^\]]+)\]\s*(.*)$/;
 export const STAGE_RE = /^-\s*(s\d+)\s*[:：]\s*(.*)$/;
 
 /** 宿主插桩标记：eai 版为本体；legacyDsh / pi / zcode 为跨宿主接力时原位升级的对象 */
@@ -44,7 +44,7 @@ export function parseTodo(raw) {
 	const lines = String(raw ?? "").split(/\r?\n/);
 	/** @type {Array<{id:string,title:string,plan?:string,lineIndex:number}>} */
 	const stages = [];
-	/** @type {Array<{id:string,done:boolean,doing:boolean,stage:string,desc:string,issue?:number,session?:string,lineIndex:number}>} */
+	/** @type {Array<{id:string,done:boolean,doing:boolean,cancelled:boolean,cancelReason?:string,stage:string,desc:string,issue?:number,session?:string,lineIndex:number}>} */
 	const items = [];
 	let section = "";
 	let taskSectionStart = -1;
@@ -73,15 +73,25 @@ export function parseTodo(raw) {
 			const m = line.match(ITEM_RE);
 			if (!m) return;
 			let rest = m[4].trim();
+			// 取消原因写在行尾注释里，只认行尾；先剥离，避免原因内的 (#N) / @session 被误吃
+			const cancel = rest.match(/\s*<!--\s*cancelled:\s*(.*?)\s*-->\s*$/);
+			let cancelReason;
+			if (cancel) {
+				cancelReason = cancel[1].trim();
+				rest = rest.slice(0, cancel.index).trim();
+			}
 			// 元数据只认行尾，避免描述里的 "(#9)" / "@session:xxx" 被当成关联
 			const session = rest.match(/\s+@session:([0-9a-zA-Z]+)\s*$/);
 			if (session) rest = rest.slice(0, session.index).trim();
 			const issue = rest.match(/\s+\(#(\d+)\)\s*$/);
 			if (issue) rest = rest.slice(0, issue.index).trim();
+			const cancelled = m[1] === "-";
 			items.push({
 				id: m[2],
 				done: m[1] === "x",
 				doing: m[1] === "~",
+				cancelled,
+				cancelReason: cancelled ? cancelReason ?? "" : undefined,
 				stage: m[3],
 				desc: rest,
 				issue: issue ? Number(issue[1]) : undefined,
@@ -111,12 +121,21 @@ function cleanTitle(value) {
 	return String(value).replace(/<!--.*?-->/g, "").trim();
 }
 
+/** 取消原因：压成单行，并把 "--" 换成全角破折号，防止提前闭合行尾注释 */
+export function sanitizeCancelReason(value) {
+	return sanitizeOneLine(value).replace(/--/g, "—");
+}
+
 /** 规范化生成一条任务行 */
 export function formatItemLine(item) {
-	const mark = item.done ? "x" : item.doing ? "~" : " ";
+	const mark = item.cancelled ? "-" : item.done ? "x" : item.doing ? "~" : " ";
 	let line = `- [${mark}] ${item.id} [stage:${item.stage}] ${sanitizeTodoDesc(item.desc)}`;
 	if (item.issue !== undefined) line += ` (#${item.issue})`;
 	if (item.session) line += ` @session:${item.session}`;
+	if (item.cancelled) {
+		const reason = sanitizeCancelReason(item.cancelReason);
+		if (reason) line += ` <!-- cancelled: ${reason} -->`;
+	}
 	return line;
 }
 
@@ -125,7 +144,7 @@ export function nextItemId(items, lines = []) {
 	for (const item of items ?? []) max = Math.max(max, Number(String(item.id).replace("T-", "")) || 0);
 	// 也扫描原始任务行（含手工改坏、缺 stage 的行）：不能导致编号复用
 	for (const line of lines ?? []) {
-		const match = String(line).match(/^-\s*\[[ x~]\]\s*(T-\d+)\b/);
+		const match = String(line).match(/^-\s*\[[ x~-]\]\s*(T-\d+)\b/);
 		if (match) max = Math.max(max, Number(match[1].replace("T-", "")) || 0);
 	}
 	return `T-${String(max + 1).padStart(3, "0")}`;
@@ -187,11 +206,12 @@ export function serializeTodo(file) {
 /** 按阶段统计任务（未定义阶段归入 stage:null） */
 export function stageStats(file) {
 	const map = new Map();
-	for (const stage of file.stages) map.set(stage.id, { stage, open: 0, doing: 0, done: 0 });
+	for (const stage of file.stages) map.set(stage.id, { stage, open: 0, doing: 0, done: 0, cancelled: 0 });
 	for (const item of file.items) {
-		if (!map.has(item.stage)) map.set(item.stage, { stage: null, open: 0, doing: 0, done: 0 });
+		if (!map.has(item.stage)) map.set(item.stage, { stage: null, open: 0, doing: 0, done: 0, cancelled: 0 });
 		const stat = map.get(item.stage);
-		if (item.done) stat.done++;
+		if (item.cancelled) stat.cancelled++;
+		else if (item.done) stat.done++;
 		else if (item.doing) stat.doing++;
 		else stat.open++;
 	}
@@ -205,15 +225,19 @@ export function renderBoard(file) {
 		const stage = stat.stage;
 		const title = stage ? `${stage.id}: ${stage.title}` : "(未定义阶段)";
 		const plan = stage?.plan ? ` → ${stage.plan}` : "";
-		out.push(`[${stage?.id ?? "?"}] ${title} — 待办 ${stat.open} / 进行 ${stat.doing} / 完成 ${stat.done}${plan}`);
+		const cancelled = stat.cancelled > 0 ? ` / 取消 ${stat.cancelled}` : "";
+		out.push(`[${stage?.id ?? "?"}] ${title} — 待办 ${stat.open} / 进行 ${stat.doing} / 完成 ${stat.done}${cancelled}${plan}`);
 	}
 	out.push("");
-	const open = file.items.filter((item) => !item.done);
-	const done = file.items.filter((item) => item.done);
-	for (const item of [...open, ...done]) {
-		const mark = item.done ? "x" : item.doing ? "~" : " ";
+	const isCancelled = (item) => item.cancelled;
+	const open = file.items.filter((item) => !isCancelled(item) && !item.done);
+	const done = file.items.filter((item) => !isCancelled(item) && item.done);
+	const cancelled = file.items.filter(isCancelled);
+	for (const item of [...open, ...done, ...cancelled]) {
+		const mark = item.cancelled ? "-" : item.done ? "x" : item.doing ? "~" : " ";
 		const meta = [item.issue ? `#${item.issue}` : null, item.session ? `@${item.session}` : null].filter(Boolean).join(" ");
-		out.push(`  [${mark}] ${item.id} [${item.stage}] ${item.desc}${meta ? `  (${meta})` : ""}`);
+		const reason = item.cancelled ? `  ⊘ ${item.cancelReason || "（未写原因）"}` : "";
+		out.push(`  [${mark}] ${item.id} [${item.stage}] ${item.desc}${meta ? `  (${meta})` : ""}${reason}`);
 	}
 	if (file.items.length === 0) out.push("  （任务清单为空。用 eai_todo {action:'add'} 或 eai_plan_save 产出）");
 	return out.join("\n");

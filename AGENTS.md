@@ -32,7 +32,7 @@ pi 版在 `pi-ai-coordination` 分支，ZCode 版在 `zcode-ai-coordination` 分
 1. 改代码前先跑 `npm test`，确认基线是绿的（G2.5：红→绿）。
 2. 改行为 → 同步 `README.md`（工具/命令表）与 `docs/DESIGN.md`（映射/边界/验证记录）。
 3. 改 `package.json` 的 `version`（本地安装用），然后重新 `plugin_manager install_bundle` 指向仓库根。
-4. 验证：`npm test` 全绿（30 项，含 schema 契约与全链路）→ 安装 `application: applied` → 重启 DSH → 新建会话选 `EAI · 工作流` →
+4. 验证：`npm test` 全绿（34 项，含 schema 契约与全链路）→ 安装 `application: applied` → 重启 DSH → 新建会话选 `EAI · 工作流` →
    跑 `eai_init` / `eai_todo` / `eai_status` 冒烟。
 5. 提交信息用 `feat|fix|docs|chore(dsh): …`，与分支语义一致；不提交 `.ai/`、`todo.md`、`node_modules/`。
 
@@ -46,6 +46,19 @@ pi 版在 `pi-ai-coordination` 分支，ZCode 版在 `zcode-ai-coordination` 分
 - 当前状态：`LICENSE-REQ-001` 已由版权人授权（2026-11-24，LGPL-3.0 例外）；会话警告 + README 公示已留痕，
   发布记录待发版时补（当前未发版，不需要）。
 - 从 eai 引入**新**实现（超出 `src/pool.js` 已授权范围）必须重新报备（会话警告 + README 公示）。
+
+## 任务行格式（四态）
+
+```
+- [ ] T-001 [stage:s1] 任务描述 (#12) @session:01a05cc8
+- [-] T-002 [stage:s1] 已放弃的任务 (#12) <!-- cancelled: 用户裁定舍弃 -->
+```
+
+- 四态：`[ ]` 待办 / `[~]` 进行中 / `[x]` 完成 / `[-]` 取消；取消原因必填（`eai_todo {action:'cancel', id, reason}`），
+  以行尾注释 `<!-- cancelled: 原因 -->` 保存，原因里的 `--` 会被换成 `—` 以防提前闭合注释。
+- 取消不计入待办：`stageStats.open` 不算它，`eai_issue sync` / `eai_dispatch` / `/eai-go` 都不再调度；
+  `start` / `done` 会把取消态恢复为进行中 / 完成。
+- 取消行仍参与任务编号扫描（`nextItemId`），编号不复用。
 
 ## 兼容红线
 

@@ -106,25 +106,26 @@ export function registerCoordinationCommands(ctx, env) {
 		if (/^T-\d+$/i.test(target)) {
 			const item = file.items.find((candidate) => candidate.id.toLowerCase() === target.toLowerCase());
 			if (!item) throw new Error(`未找到任务 ${target}。`);
+			if (item.cancelled) throw new Error(`任务 ${item.id} 已取消（⊘ ${item.cancelReason || "未写原因"}）。先 eai_todo {action:'start'} 恢复，或换一个任务。`);
 			picked = [item];
 			title = `单任务 ${item.id}`;
 		} else if (/^s\d+$/.test(target)) {
 			const stage = file.stages.find((candidate) => candidate.id === target);
 			if (!stage) throw new Error(`未定义阶段 ${target}。先在 todo.md「阶段定义」登记。`);
-			picked = file.items.filter((item) => item.stage === target && !item.done);
+			picked = file.items.filter((item) => item.stage === target && !item.done && !item.cancelled);
 			title = `${stage.id}: ${stage.title}`;
 		} else if (target) {
 			throw new Error(`参数无法识别：${target}。用法 /eai go [sN | T-NNN]`);
 		} else {
-			const open = file.items.filter((item) => !item.done).length;
+			const open = file.items.filter((item) => !item.done && !item.cancelled).length;
 			const stages = file.stages.map((stage) => {
-				const count = file.items.filter((item) => item.stage === stage.id && !item.done).length;
+				const count = file.items.filter((item) => item.stage === stage.id && !item.done && !item.cancelled).length;
 				return `${stage.id}（待办 ${count}）`;
 			});
 			return [`可选阶段：${stages.join(" · ") || "（无）"}`, `未完成任务共 ${open} 项。用法：/eai go s1 或 /eai go T-003。`].join("\n");
 		}
 
-		picked = picked.filter((item) => !item.done);
+		picked = picked.filter((item) => !item.done && !item.cancelled);
 		if (picked.length === 0) return "所选范围内没有待办任务。";
 
 		const short = shortSessionOf(execOfInvocation(invocation));

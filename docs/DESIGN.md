@@ -105,7 +105,8 @@ compaction + subagent/fork/workflow + ask-user + todo + web + present。
 
 ## 4. 数据契约（跨宿主共享）
 
-- `todo.md`：`- [ ] T-001 [stage:s1] 描述 (#12) @session:01a05cc8`；阶段行 `- s1: 标题 <!-- plan:... -->`。
+- `todo.md`：`- [ ] T-001 [stage:s1] 描述 (#12) @session:01a05cc8`；四态为 `[ ]` 待办 / `[~]` 进行中 / `[x]` 完成 /
+  `[-]` 取消（行尾 `<!-- cancelled: 原因 -->`，原因必填，不计入待办）；阶段行 `- s1: 标题 <!-- plan:... -->`。
 - `.ai/`：`STRUCTURE.md`、`requirements/REQ-NNN.md`、`errors/raw/ERR-NNN.md`、
   `errors/distilled/meta-rules.md`（`### META-NNN`）、`HANDOFF.md`、`scripts/issues.js`。
 - `AGENTS.md`：`<!-- eai-workflow:agents:v1 BEGIN/END -->`；pi / zcode 旧标记块原位升级，块外内容保留。

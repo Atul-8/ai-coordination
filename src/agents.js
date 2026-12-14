@@ -333,9 +333,9 @@ export async function buildDispatch({ io, todoFile, paths, stage, taskIds, recor
 	}
 	const wanted = taskIds?.length ? new Set(taskIds.map((id) => String(id).toUpperCase())) : null;
 	const tasks = todoFile.items.filter(
-		(item) => !item.done && (!stage || item.stage === stage) && (!wanted || wanted.has(item.id.toUpperCase())),
+		(item) => !item.done && !item.cancelled && (!stage || item.stage === stage) && (!wanted || wanted.has(item.id.toUpperCase())),
 	);
-	if (tasks.length === 0) return { tasks: [], rows: [], gaps: [], path: null, text: "所选范围内没有待办任务（或都已完成）。" };
+	if (tasks.length === 0) return { tasks: [], rows: [], gaps: [], path: null, text: "所选范围内没有待办任务（或都已完成/已取消）。" };
 
 	const rows = [];
 	for (const item of tasks) {

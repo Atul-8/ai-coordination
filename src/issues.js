@@ -134,15 +134,15 @@ export async function runIssueTool({ startDir, action, stage, dryRun, number, po
 		if (action === "list") {
 			const items = file.items.filter(stageFilter);
 			const lines = items.map((item) => {
-				const mark = item.done ? "x" : item.doing ? "~" : " ";
+				const mark = item.cancelled ? "-" : item.done ? "x" : item.doing ? "~" : " ";
 				return `  [${mark}] ${item.id} [${item.stage}] ${item.desc}${item.issue ? `  → #${item.issue}` : "  → （未建 issue）"}`;
 			});
 			return { host: remote?.host ?? "", repo: remote ? `${remote.owner}/${remote.repo}` : "", text: [head, ...(lines.length ? lines : ["（无匹配任务）"])].join("\n") };
 		}
 
-		const targets = file.items.filter((item) => !item.done && item.issue === undefined && stageFilter(item));
+		const targets = file.items.filter((item) => !item.done && !item.cancelled && item.issue === undefined && stageFilter(item));
 		if (targets.length === 0) {
-			return { host: remote.host, repo: `${remote.owner}/${remote.repo}`, text: `${head}\n所有待办任务都已有 issue（或无匹配）。` };
+			return { host: remote.host, repo: `${remote.owner}/${remote.repo}`, text: `${head}\n所有待办任务都已有 issue（或无匹配；已取消任务不建 issue）。` };
 		}
 		const lines = [];
 		for (const item of targets) {
@@ -161,8 +161,8 @@ export async function runIssueTool({ startDir, action, stage, dryRun, number, po
 	}
 
 	if (action === "close-done") {
-		const targets = file.items.filter((item) => item.done && item.issue !== undefined);
-		if (targets.length === 0) return { host: remote.host, text: `${head}\n没有已完成且关联 issue 的任务。` };
+		const targets = file.items.filter((item) => (item.done || item.cancelled) && item.issue !== undefined);
+		if (targets.length === 0) return { host: remote.host, text: `${head}\n没有已完成或已取消且关联 issue 的任务。` };
 		const lines = [];
 		for (const item of targets) {
 			if (dryRun) {
